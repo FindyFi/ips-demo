@@ -1,5 +1,6 @@
 import  express from "express";
 import { agent } from './agent.js'
+import { claimValuesFromBundle } from './ips.js'
 import { randomBytes } from 'node:crypto';
 
 const config = {
@@ -28,84 +29,22 @@ app.post('/issue', async (req, res) => {
     res.status(400).json({ error: 'Invalid IPS bundle: content is not valid JSON' })
     return false
   }
-  const claimValues = {}
-  if (content && content.entry && Array.isArray(content.entry)) {
-    for (const entry of content.entry) {
-      if (entry.resource && entry.resource.resourceType == 'Composition') {
-        const comp = entry.resource
-        if (comp.text && comp.text.div) {
-          claimValues['Text'] = htmlToText(comp.text.div)
-        }
-        if (comp.identifier && comp.identifier.value) {
-          claimValues['Identifier'] = comp.identifier.value
-        }
-        else if (comp.identifier && comp.identifier.at(0) && comp.identifier.at(0).value) {
-          claimValues['Identifier'] = comp.identifier.at(0).value
-        }
-        if (comp.subject) {
-          claimValues['Subject'] = resolveUUIDReference(content, comp.subject.reference)
-        }
-        if (comp.date) {
-          claimValues['Date'] = comp.date
-        }
-        if (comp.author && comp.author.reference) {
-          claimValues['Author'] = resolveUUIDReference(content, comp.author.reference)
-        }
-        else if (comp.author && comp.author.length && comp.author.length > 0) {
-          const authors = []
-          for (const author of comp.author) {
-            authors.push(resolveUUIDReference(content, author.reference))
-          }
-          claimValues['Author'] = authors.join('; ')
-        }
-        if (comp.event && comp.event.length && comp.event.length > 0) {
-          const events = []
-          for (const event of comp.event) {
-            if (event.code && event.code.coding && event.code.coding.length && event.code.coding.length > 0) {
-              events.push(event.code.coding.at(0).code)
-            }
-          }
-          claimValues['Event'] = events.join('; ')
-        }
-        if (comp.title) {
-          claimValues['Title'] = comp.title
-        }
-        for (const section of comp.section || []) {
-          if (!section.code || !section.text || !section.text.div) {
-            continue
-          }
-          const key = section?.code?.coding?.at(0)?.code
-          if (!key) {
-            continue
-          }
-          claimValues[key] = htmlToText(section.text.div)
-        }
-      }
-    }
+  const values = claimValuesFromBundle(content)
+  const claims = agent.schemas.credential.claims
+  const missing = claims.filter((claim) => claim.required && !values[claim.key]).map((claim) => claim.key)
+  if (missing.length > 0) {
+    res.status(400).json({ error: `The patient summary has no value for the required claims ${missing.join(', ')}` })
+    return false
   }
   const credentialParams = {
     credentialSchemaId: agent.schemas.credential.id,
     issuer: agent.dids[0].id,
     issuerKey: agent.dids[0].keyId,
     protocol: req.body.protocol || 'OPENID4VCI_FINAL1',
-    claimValues: []
+    claimValues: claims
+      .filter((claim) => values[claim.key])
+      .map((claim) => ({ claimId: claim.id, value: values[claim.key], path: claim.key }))
   }
-  agent.schemas.credential.claims.forEach(claim => {
-    let value
-    if (claim.key == 'FullData') {
-      value = JSON.stringify(content)
-    }
-    else {
-      value = claimValues[claim.key] || ''
-    }
-    if (value) {
-      credentialParams.claimValues.push({
-        claimId: claim.id,
-        value: value,
-        path: `${claim.key}`
-      })
-    }
-  })
   // console.log(JSON.stringify(credentialParams, null, 2))
   // issueCredential() throws if creating the credential fails
   const offer = await agent.issueCredential(credentialParams).catch((error) => {
@@ -237,60 +176,3 @@ app.get('/authcallback', async (req, res) => {
 app.listen(config.server_port, () => {
   console.log(`Server is running on port ${config.server_port}`)
 })
-
-function htmlToText(html) {
-  let text = ''
-
-  const lis = html.match(/<li[\s\S]*?<\/li>/gi)
-  if (lis) {
-    for (const li of lis) {
-      const liText = li.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-      html = html.replace(li, liText)
-    }
-  }
-
-  const tables = html.match(/<table[\s\S]*?<\/table>/gi)
-  if (tables) {
-    for (const table of tables) {
-      const headers = []
-      const ths = table.match(/<th[\s\S]*?<\/th>/gi)
-      if (ths) {
-        for (const header of ths) {
-          const headerText = htmlToText(header).replaceAll('\n', ' ').replace(/\s+/g, ' ').trim()
-          headers.push(headerText)
-        }
-      }
-      const rows = table.match(/<tr[\s\S]*?<\/tr>/gi)
-      if (rows) {
-        for (const row of rows) {
-          const tds = row.match(/<td[\s\S]*?<\/td>/gi)
-          if (tds && tds.length == headers.length) {
-            for (let i = 0; i < tds.length; i++) {
-              const cellText = htmlToText(tds[i]).replaceAll('\n', ' ').replace(/\s+/g, ' ').trim()
-              text += `${headers[i]}: ${cellText}\n`
-            }
-            text += '\n'
-          }
-        }
-      }
-      html = html.replace(table, '')
-    }
-  }
-  text += '\n' + html.replace(/<[^>]+>/g, '\n')
-  return text.replace(/\r+/g, '').replace(/[\s]*\n[\n\s]*/g, '\n').replace(/^\n/g, '').trim()
-}
-
-function resolveUUIDReference(ipsDocument, uuid) {
-  let value = ''
-  for (const entry of ipsDocument.entry) {
-    if (entry.fullUrl && entry.fullUrl == uuid) {
-      if (entry.resource.name && entry.resource.name[0] && entry.resource.name[0].family) {
-        value += entry.resource.name[0].family
-      }
-      if (entry.resource.name && entry.resource.name[0] && entry.resource.name[0].given) {
-        value += ', ' + entry.resource.name[0].given.join(' ')
-      }
-    }
-  }
-  return value
-}

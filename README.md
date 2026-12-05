@@ -24,8 +24,9 @@ export IPS_CLIENT_ID="<YOUR CLIENT ID>"
 export IPS_CLIENT_SECRET="<YOUR CLIENT SECRET>"
 export IPS_SERVER_HOST="localhost"
 export IPS_ISSUER_HOST="<YOUR PUBLIC HOSTNAME>"
-export IPS_VCT_ID="PatientSummary-2026-01-19"
-export IPS_VCT_URL="https://ips.todiste.fi/credentials/v1/PatientSummary.json"
+export IPS_ISSUER_NAME="IPS Demo Issuer"
+export IPS_VCT_ID="PatientSummary-1.0.0"
+export IPS_VCT_URL="https://ips.digicredential.eu/credentials/1.0.0/PatientSummary.json"
 export IPS_ISSUER_PORT=4773
 ```
 
