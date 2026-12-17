@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto';
 const config = {
   "server_host": process.env.IPS_ISSUER_HOST || '',
   "server_port": process.env.IPS_ISSUER_PORT || 4773,
+  // address to listen on; the public hostname above is only for redirect URLs
+  "listen_host": process.env.IPS_SERVER_HOST || 'localhost',
   "client_id": process.env.EPIC_CLIENT_ID || '',
   "client_secret": process.env.EPIC_CLIENT_SECRET || '',
   "epic_token_endpoint": process.env.EPIC_TOKEN_ENDPOINT || '',
@@ -173,6 +175,6 @@ app.get('/authcallback', async (req, res) => {
   }
 })
 
-app.listen(config.server_port, () => {
-  console.log(`Server is running on port ${config.server_port}`)
+app.listen(config.server_port, config.listen_host, () => {
+  console.log(`Server is running on http://${config.listen_host}:${config.server_port}`)
 })
