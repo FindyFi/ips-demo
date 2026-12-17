@@ -59,11 +59,19 @@ npm install
 node server.js
 ```
 
-If you want to keep the service running, you might want to use a process manager like PM2:
+Instead of exporting the variables, you can put them in a `.env` file (see `.env.example`; `.env` is not in git) and start the service with `node --env-file=.env server.js`.
+
+To keep the service running with PM2, put the variables in `.env` and start it from the process file, which reads `.env`:
 
 ```sh
 npm install -g pm2
-npm install
-pm2 start --name 'IPS demo' server.js
+npm ci
+pm2 start ecosystem.config.cjs
 pm2 save
+```
+
+After changing `ecosystem.config.cjs` or `.env`, re-create the app:
+
+```sh
+pm2 delete ecosystem.config.cjs && pm2 start ecosystem.config.cjs && pm2 save
 ```
